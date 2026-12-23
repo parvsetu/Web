@@ -5,6 +5,8 @@ import { JwtStrategy } from '../../common/auth/jwt.strategy';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { OtpService } from './otp.service';
+import { RefreshTokenService } from './refresh-token.service';
+import { AccountDeletionService } from './account-deletion.service';
 
 @Module({
   imports: [
@@ -17,7 +19,7 @@ import { OtpService } from './otp.service';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, OtpService],
+  providers: [AuthService, JwtStrategy, OtpService, RefreshTokenService, AccountDeletionService],
   exports: [AuthService, OtpService],
 })
 export class AuthModule {}

@@ -43,6 +43,13 @@ super admin      = all permissions
 - The JWT holds only `{ sub, ver }`. The user, status and roles are re-read on
   every request. Disabling a user or changing their password bumps `tokenVersion`, which
   revokes their sessions.
+- **Refresh tokens** (mobile app only, `RefreshToken`): opaque, SHA-256 stored, rotated on
+  every use within a family; a replayed token revokes the family. Each row carries the
+  `tokenVersion` it was issued under, so anything that revokes access tokens revokes these too.
+- **Account deletion** (`AccountDeletionService`): anonymise, never hard-delete — the user row
+  keeps its id so donations recorded, tokens, expenses, audit and ledger rows still resolve, as
+  "Deleted user". Refused for a super admin, the only mandal admin, or money still due on an
+  agent / blogger / partner profile. Status `DELETED` is terminal.
 - **Escalation guard**: you can only grant (or edit someone holding) a role
   whose permissions are a subset of your own at that scope. Nobody can change
   their own role or status, or approve their own application.

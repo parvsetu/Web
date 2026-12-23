@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { BadgeCheck, Briefcase, Building2, CalendarDays, ChevronRight, KeyRound, LogOut, Mail, MonitorSmartphone, Phone, Save, ShieldCheck, User, UserCog } from 'lucide-react';
+import { BadgeCheck, Briefcase, Trash2, Building2, CalendarDays, ChevronRight, KeyRound, LogOut, Mail, MonitorSmartphone, Phone, Save, ShieldCheck, User, UserCog } from 'lucide-react';
 import { AppShell } from '@/components/AppShell';
 import { NotificationsCard } from '@/components/NotificationsCard';
 import { OtpInput } from '@/components/OtpInput';
@@ -58,6 +58,7 @@ function Profile() {
           <SecurityCard />
           <NotificationsCard />
           {me.agent ? <AgentCard me={me} /> : !me.partner && !me.vendor && !me.blogger && <AccessCard me={me} />}
+          <DeleteAccountCard />
         </div>
       </div>
     </div>
@@ -294,6 +295,100 @@ function SecurityCard() {
       </div>
       {error && <div className="mt-3"><Alert>{error}</Alert></div>}
       {ok && <div className="mt-3"><Alert kind="success">{ok}</Alert></div>}
+    </Card>
+  );
+}
+
+interface DeletionCheck {
+  canDelete: boolean;
+  blockers: { code: string; message: string }[];
+}
+
+/**
+ * Deletes the account: personal details go, the records this person made (donations recorded,
+ * passes issued, expenses…) stay and show "Deleted user". The server refuses while it would
+ * strand a mandal or money owed.
+ */
+function DeleteAccountCard() {
+  const [open, setOpen] = useState(false);
+  const [check, setCheck] = useState<DeletionCheck | null>(null);
+  const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function start() {
+    setError(null);
+    setOpen(true);
+    try {
+      setCheck(await api.get<DeletionCheck>('/auth/me/deletion-check'));
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      await api.post('/auth/me/delete', { password, confirm }, { noAuthRedirect: true });
+      // The session is already dead on the server; drop it here and leave the signed-in app.
+      setToken(null);
+      window.location.replace('/login?accountDeleted=1');
+    } catch (err) {
+      setError(errorMessage(err));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardTitle icon={Trash2} tone="bg-red-100 text-red-600">Delete account</CardTitle>
+      {!open ? (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm text-slate-600">Permanently remove your name, mobile number and email from Parvsetu.</p>
+          <Button variant="ghost" className="text-red-700" onClick={start}>
+            <Trash2 aria-hidden className="h-4 w-4" /> Delete my account
+          </Button>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3 text-sm text-slate-700">
+          <ul className="list-disc space-y-1 pl-5">
+            <li>Your name, mobile number, email and password are removed and you can’t sign in again.</li>
+            <li>You lose access to every mandal and festival.</li>
+            <li>Records you made — donations you recorded, receipts, passes you issued or scanned, expenses — are kept for the mandal’s accounts and tax filings, and will show “Deleted user”.</li>
+            <li>This can’t be undone. You can sign up again later with the same mobile number as a new account.</li>
+          </ul>
+          {check && !check.canDelete && (
+            <Alert>
+              <span className="block font-semibold">Before you can delete your account:</span>
+              <ul className="mt-1 list-disc pl-5">
+                {check.blockers.map((b) => <li key={b.code + b.message}>{b.message}</li>)}
+              </ul>
+            </Alert>
+          )}
+          {check?.canDelete && (
+            <form onSubmit={submit} className="flex flex-col gap-3">
+              <label className="flex flex-col gap-1.5">
+                <span className="text-sm font-semibold text-slate-700">Password<span aria-hidden className="ml-0.5 text-red-600">*</span></span>
+                <PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+              </label>
+              <LabeledInput label="Type DELETE to confirm" required value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" autoCapitalize="characters" />
+              <div className="flex flex-wrap gap-2">
+                <Button type="submit" className="bg-red-600 hover:bg-red-700" loading={busy} disabled={!password || confirm !== 'DELETE'}>
+                  <Trash2 aria-hidden className="h-4 w-4" /> Delete my account
+                </Button>
+                <Button type="button" variant="secondary" onClick={() => { setOpen(false); setPassword(''); setConfirm(''); setError(null); }}>
+                  Cancel
+                </Button>
+              </div>
+            </form>
+          )}
+          {!check && !error && <p className="text-slate-500">Checking your account…</p>}
+          {error && <Alert>{error}</Alert>}
+        </div>
+      )}
     </Card>
   );
 }

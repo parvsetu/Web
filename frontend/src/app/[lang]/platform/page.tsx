@@ -330,12 +330,12 @@ function Users() {
                   <Badge value={u.status} />
                   {u.isSuperAdmin && <Badge className="bg-slate-900 text-white">Super admin</Badge>}
                 </div>
-                <div className="text-sm text-slate-600">{[u.mobile, u.email].filter(Boolean).join(' · ')}</div>
+                <div className="text-sm text-slate-600">{u.status === 'DELETED' ? 'Deleted their account' : [u.mobile, u.email].filter(Boolean).join(' · ')}</div>
                 <div className="text-xs text-slate-500">Joined {fmtDateTime(u.createdAt)}</div>
                 <UserAccess u={u} />
               </div>
               {u.id !== me?.id &&
-                (u.status === 'DISABLED' ? (
+                u.status !== 'DELETED' && (u.status === 'DISABLED' ? (
                   <Button variant="secondary" size="sm" onClick={() => setStatus(u, 'ACTIVE')}>
                     Enable
                   </Button>

@@ -10,6 +10,7 @@ import { ymd } from '../../common/time/validity';
 import { ApplyDto, ChangePasswordDto, ForgotPasswordDto, LoginDto, RegisterDto, ResetPasswordDto, VerifyEmailDto, UpdateProfileDto } from './auth.dto';
 import { OtpService, maskEmail } from './otp.service';
 import { activateRegistrations } from '../registrations/activate';
+import { RefreshTokenService } from './refresh-token.service';
 
 export const BCRYPT_ROUNDS = 10;
 // Compared against when the identifier doesn't exist, so response time
@@ -18,7 +19,12 @@ const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', BCRYPT_ROUNDS);
 
 @Injectable()
 export class AuthService {
-  constructor(private readonly prisma: PrismaService, private readonly jwt: JwtService, private readonly otp: OtpService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly jwt: JwtService,
+    private readonly otp: OtpService,
+    private readonly refreshTokens: RefreshTokenService,
+  ) {}
 
   /** Best-effort send: cooldown/limit errors are swallowed where surfacing them would reveal an account. */
   private async quietIssue(user: { id: string; name: string; email: string | null }, purpose: OtpPurpose) {
@@ -70,7 +76,25 @@ export class AuthService {
       return true;
     });
     if (!ok) throw new BadRequestException({ message: 'That code is wrong or has expired. Request a new one.', code: 'INVALID_CODE' });
-    return { accessToken: this.sign(user.id, user.tokenVersion), user: await this.me(this.toRequestUser(user)) };
+    return { ...(await this.session(user, dto.keepSignedIn)), user: await this.me(this.toRequestUser(user)) };
+  }
+
+  /** Access token, plus a refresh token when the client (the mobile app) asks to stay signed in. */
+  private async session(user: { id: string; tokenVersion: number }, keepSignedIn?: boolean) {
+    const accessToken = this.sign(user.id, user.tokenVersion);
+    if (!keepSignedIn) return { accessToken };
+    const { refreshToken, refreshTokenExpiresAt } = await this.refreshTokens.issue(user.id, user.tokenVersion);
+    return { accessToken, refreshToken, refreshTokenExpiresAt };
+  }
+
+  /** Swaps a refresh token for a new access + refresh token (rotation). */
+  async refresh(token: string) {
+    const r = await this.refreshTokens.rotate(token);
+    return { accessToken: this.sign(r.user.id, r.user.tokenVersion), refreshToken: r.refreshToken, refreshTokenExpiresAt: r.refreshTokenExpiresAt };
+  }
+
+  logout(token: string) {
+    return this.refreshTokens.revoke(token);
   }
 
   /** Always answers the same, whether or not the address has an account. */
@@ -142,7 +166,7 @@ export class AuthService {
         message: 'Please verify your email to activate your account. We have sent you a code.',
       });
     }
-    return { accessToken: this.sign(user.id, user.tokenVersion), user: await this.me(this.toRequestUser(user)) };
+    return { ...(await this.session(user, dto.keepSignedIn)), user: await this.me(this.toRequestUser(user)) };
   }
 
   async changePassword(actor: RequestUser, dto: ChangePasswordDto) {

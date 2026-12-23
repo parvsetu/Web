@@ -128,10 +128,16 @@ function isVendorNext(path: string) {
 }
 
 function LoginScreen() {
-  const next = useSearchParams().get('next');
+  const params = useSearchParams();
+  const next = params.get('next');
   const vendor = isVendorNext(safeNextPath(next));
   return (
     <AuthCard title={vendor ? 'Stall vendor log in' : 'Log in'} subtitle={vendor ? 'Log in to book your stall 🙏' : 'Welcome back 🙏'}>
+      {params.get('accountDeleted') === '1' && (
+        <div className="mb-4">
+          <Alert kind="success">Your account has been deleted. Thank you for using Parvsetu.</Alert>
+        </div>
+      )}
       <LoginForm next={next} />
     </AuthCard>
   );

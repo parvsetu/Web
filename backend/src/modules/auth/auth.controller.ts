@@ -2,12 +2,13 @@ import { Body, Controller, Get, HttpCode, Patch, Post } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { CurrentUser, Public } from '../../common/auth/decorators';
 import { RequestUser } from '../../common/auth/request-user';
-import { ApplyDto, ChangePasswordDto, CodeOnlyDto, EmailOnlyDto, ForgotPasswordDto, LoginDto, RegisterDto, ResetPasswordDto, UpdateProfileDto, VerifyEmailDto } from './auth.dto';
+import { ApplyDto, ChangePasswordDto, CodeOnlyDto, DeleteAccountDto, EmailOnlyDto, RefreshTokenDto, ForgotPasswordDto, LoginDto, RegisterDto, ResetPasswordDto, UpdateProfileDto, VerifyEmailDto } from './auth.dto';
 import { AuthService } from './auth.service';
+import { AccountDeletionService } from './account-deletion.service';
 
 @Controller()
 export class AuthController {
-  constructor(private readonly auth: AuthService) {}
+  constructor(private readonly auth: AuthService, private readonly deletion: AccountDeletionService) {}
 
   @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
@@ -22,6 +23,24 @@ export class AuthController {
   @HttpCode(200)
   login(@Body() dto: LoginDto) {
     return this.auth.login(dto);
+  }
+
+  /** Mobile app: new access + refresh token for a live refresh token (the old one is spent). */
+  @Public()
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Post('auth/refresh')
+  @HttpCode(200)
+  refresh(@Body() dto: RefreshTokenDto) {
+    return this.auth.refresh(dto.refreshToken);
+  }
+
+  /** Mobile app sign-out: the refresh token (and every rotation of it) stops working. */
+  @Public()
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @Post('auth/logout')
+  @HttpCode(204)
+  async logout(@Body() dto: RefreshTokenDto) {
+    await this.auth.logout(dto.refreshToken);
   }
 
   @Public()
@@ -79,6 +98,19 @@ export class AuthController {
   @Patch('auth/me')
   updateProfile(@CurrentUser() user: RequestUser, @Body() dto: UpdateProfileDto) {
     return this.auth.updateProfile(user, dto);
+  }
+
+  /** What would stop this account being deleted right now (only mandal admin, money due…). */
+  @Get('auth/me/deletion-check')
+  deletionCheck(@CurrentUser() user: RequestUser) {
+    return this.deletion.check(user);
+  }
+
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @Post('auth/me/delete')
+  @HttpCode(200)
+  deleteAccount(@CurrentUser() user: RequestUser, @Body() dto: DeleteAccountDto) {
+    return this.deletion.delete(user, dto.password);
   }
 
   @Post('auth/logout-other-devices')

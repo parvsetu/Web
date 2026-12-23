@@ -1,4 +1,4 @@
-import { IsEmail, IsOptional, IsString, IsUUID, Length, Matches, MaxLength } from 'class-validator';
+import { Equals, IsBoolean, IsEmail, IsOptional, IsString, IsUUID, Length, Matches, MaxLength } from 'class-validator';
 
 export class RegisterDto {
   @IsString() @Length(2, 100) name: string;
@@ -14,6 +14,18 @@ export class RegisterDto {
 export class LoginDto {
   @IsString() @Length(3, 200) identifier: string;
   @IsString() @Length(1, 128) password: string;
+  /** The mobile app asks for a refresh token so the person stays signed in. */
+  @IsOptional() @IsBoolean() keepSignedIn?: boolean;
+}
+
+export class RefreshTokenDto {
+  @IsString() @Length(20, 200) refreshToken: string;
+}
+
+/** Deleting your own account: the password, and the word DELETE typed out. */
+export class DeleteAccountDto {
+  @IsString() @Length(1, 128) password: string;
+  @Equals('DELETE', { message: 'Type DELETE to confirm' }) confirm: string;
 }
 
 /** Own profile. Changing the login id (mobile/email) needs the current password. */
@@ -34,6 +46,7 @@ const OTP = /^\d{6}$/;
 export class VerifyEmailDto {
   @IsEmail() @MaxLength(200) email: string;
   @Matches(OTP, { message: 'Enter the 6-digit code' }) code: string;
+  @IsOptional() @IsBoolean() keepSignedIn?: boolean;
 }
 
 export class EmailOnlyDto {

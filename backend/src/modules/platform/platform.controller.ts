@@ -1,4 +1,4 @@
-import { Body, Controller, ForbiddenException, Get, Param, Patch, Query } from '@nestjs/common';
+import { Body, Controller, ConflictException, ForbiddenException, Get, Param, Patch, Query } from '@nestjs/common';
 import { IsBoolean, IsIn, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 import { Prisma } from '@prisma/client';
 import { CurrentUser } from '../../common/auth/decorators';
@@ -79,6 +79,9 @@ export class PlatformController {
   async update(@CurrentUser() actor: RequestUser, @Param('userId') userId: string, @Body() dto: UpdateUserDto) {
     if (userId === actor.id) throw new ForbiddenException({ statusCode: 403, message: 'You cannot change your own account here.', code: 'SELF_CHANGE' });
     const before = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: userSelect });
+    if (before.status === 'DELETED') {
+      throw new ConflictException({ statusCode: 409, message: 'This person deleted their account; it can’t be changed or re-enabled.', code: 'ACCOUNT_DELETED' });
+    }
     return this.prisma.$transaction(async (tx) => {
       const after = await tx.user.update({
         where: { id: userId },

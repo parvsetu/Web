@@ -17,6 +17,8 @@ datasource db {
 enum UserStatus {
   ACTIVE
   DISABLED
+  /// The person deleted their account: personal details are removed, the records they made stay. Never re-enabled.
+  DELETED
 }
 
 enum MembershipStatus {
@@ -168,6 +170,8 @@ model User {
   vendorId                  String?
   /// Set for blogger / influencer accounts; such a user belongs to no Organization.
   bloggerId                 String?
+  /// Set when the person deleted their own account (status DELETED).
+  deletedAt                 DateTime?
   createdAt                 DateTime   @default(now())
   updatedAt                 DateTime   @updatedAt
 
@@ -190,6 +194,7 @@ model User {
   mandalRegistrations MandalRegistration[]   @relation("RegistrationApplicant")
   passwordSetupTokens PasswordSetupToken[]
   pushSubscriptions   PushSubscription[]
+  refreshTokens       RefreshToken[]
 
   @@index([partnerId])
   @@index([agentId])
@@ -1536,6 +1541,30 @@ model AgentPayout {
 }
 
 /// Single-use "set your password" link (agent-filed registrations). Only a hash is stored.
+/// Long-lived sign-in for the mobile app. Only the SHA-256 of the token is stored. Every use
+/// rotates it (the old row gets replacedById); presenting a used token again revokes its whole
+/// family. A token is dead once the user's tokenVersion moves on (password change, sign out
+/// everywhere, disable, delete).
+model RefreshToken {
+  id           String    @id @default(uuid())
+  userId       String
+  tokenHash    String    @unique
+  /// The chain of rotations started by one sign-in.
+  familyId     String
+  tokenVersion Int
+  expiresAt    DateTime
+  usedAt       DateTime?
+  replacedById String?
+  revokedAt    DateTime?
+  createdAt    DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@map("refresh_tokens")
+}
+
 model PasswordSetupToken {
   id        String    @id @default(uuid())
   userId    String

@@ -64,8 +64,37 @@ Self-registration. Creates an account with **no permissions**; if
 → `201 { accessToken, user: MeUser }` (409 `MOBILE_TAKEN` / `EMAIL_TAKEN`)
 
 ### `POST /auth/login` — public, rate limited
-`{ "identifier": "mobile or email", "password": "..." }` → `200 { accessToken, user: MeUser }`
-(401 generic "Invalid credentials" for every failure reason).
+`{ "identifier": "mobile or email", "password": "...", "keepSignedIn": true? }` → `200 { accessToken, user: MeUser }`
+(401 generic "Invalid credentials" for every failure reason). With `keepSignedIn: true` (the
+mobile app; also on `POST /auth/verify-email`) the response adds `refreshToken` and
+`refreshTokenExpiresAt` (`REFRESH_TOKEN_TTL_DAYS`, default 30).
+
+### `POST /auth/refresh` — public, rate limited
+`{ "refreshToken": "..." }` → `200 { accessToken, refreshToken, refreshTokenExpiresAt }`.
+Each refresh token works once; the response carries its successor. Presenting a used token
+again revokes every token of that sign-in. 401 `REFRESH_INVALID` when it's unknown, used,
+revoked, expired, or the user's `tokenVersion` moved on (password change, sign out other
+devices, disabled, deleted).
+
+### `POST /auth/logout` — public `{ "refreshToken": "..." }` → `204`
+Revokes that sign-in's refresh tokens. Unknown tokens are ignored.
+
+### `GET /auth/me/deletion-check`
+→ `{ canDelete, blockers: [{ code, message }] }`. Codes: `SUPER_ADMIN`, `ONLY_MANDAL_ADMIN`
+(the only active mandal admin of a mandal), `AGENT_DUE` / `BLOGGER_DUE` (earnings still due),
+`PARTNER_WALLET` (brand wallet not empty) — the last three only when nobody else signs in for
+that profile.
+
+### `POST /auth/me/delete` `{ "password": "...", "confirm": "DELETE" }` → `200 { deleted: true }`
+400 `WRONG_PASSWORD`; 409 `ACCOUNT_DELETE_BLOCKED` with `blockers`. The user row stays (records
+point at it) with name "Deleted user", a placeholder mobile, no email or password, status
+`DELETED`, `deletedAt`; memberships / assignments inactive; pending volunteer applications and
+mandal registrations withdrawn, registration contact details cleared; push subscriptions, sign-in
+codes and refresh tokens deleted. An agent / blogger / vendor / partner profile nobody else signs
+in for loses its personal contact details and is suspended (a blogger's referral links are
+revoked); business name, GSTIN and every ledger / payout row stay. Logged as `account.deleted`.
+A deleted user can't be re-enabled (`PATCH /users/:id` → 409 `ACCOUNT_DELETED`); the mobile
+number and email are free for a new account.
 
 ### `GET /auth/me`
 ```ts
