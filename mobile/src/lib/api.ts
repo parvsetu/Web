@@ -5,6 +5,8 @@ import * as SecureStore from 'expo-secure-store';
 import { API_URL } from './config';
 
 const TOKEN_KEY = 'parvsetu.accessToken';
+// Long-lived, single-use: every refresh hands back a new one (the old one stops working).
+const REFRESH_KEY = 'parvsetu.refreshToken';
 
 /** Any failed request. `status` 0 = never reached the server (no signal, timeout). */
 export class ApiError extends Error {
@@ -46,7 +48,64 @@ export async function setToken(token: string | null): Promise<void> {
   } catch {
     // Keychain unavailable: the session lasts until the app closes.
   }
+  if (!token) await setRefreshToken(null);
   authListeners.forEach((l) => l());
+}
+
+let cachedRefresh: string | null | undefined;
+
+export async function getRefreshToken(): Promise<string | null> {
+  if (cachedRefresh !== undefined) return cachedRefresh;
+  try {
+    cachedRefresh = await SecureStore.getItemAsync(REFRESH_KEY);
+  } catch {
+    cachedRefresh = null;
+  }
+  return cachedRefresh;
+}
+
+export async function setRefreshToken(token: string | null): Promise<void> {
+  cachedRefresh = token;
+  try {
+    if (token) await SecureStore.setItemAsync(REFRESH_KEY, token);
+    else await SecureStore.deleteItemAsync(REFRESH_KEY);
+  } catch {
+    // Keychain unavailable: the person signs in again when the access token runs out.
+  }
+}
+
+/** Saves a fresh sign-in (login or refresh). */
+export async function setSession(accessToken: string, refreshToken?: string | null): Promise<void> {
+  if (refreshToken !== undefined) await setRefreshToken(refreshToken ?? null);
+  await setToken(accessToken);
+}
+
+let refreshing: Promise<boolean> | null = null;
+
+/**
+ * Swaps the stored refresh token for a new access + refresh token. Parallel 401s share one
+ * call, because a refresh token works once: a second use would sign the person out everywhere.
+ * Resolves false when the sign-in is over (no token, revoked, expired); a network failure
+ * throws, so the session is kept for when the signal comes back.
+ */
+export function refreshSession(): Promise<boolean> {
+  if (!refreshing) {
+    refreshing = (async () => {
+      const token = await getRefreshToken();
+      if (!token) return false;
+      try {
+        const r = await attempt<{ accessToken: string; refreshToken: string }>('POST', `${API_URL}/auth/refresh`, { body: { refreshToken: token } });
+        await setSession(r.accessToken, r.refreshToken);
+        return true;
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 401) return false;
+        throw e;
+      }
+    })().finally(() => {
+      refreshing = null;
+    });
+  }
+  return refreshing;
 }
 
 /** Called when the session ends (logout or a 401). */
@@ -80,6 +139,26 @@ export async function request<T>(method: 'GET' | 'POST', path: string, opts: Opt
     .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
     .join('&');
   const url = `${API_URL}${path}${qs ? `?${qs}` : ''}`;
+  try {
+    return await withRetry<T>(method, url, opts);
+  } catch (e) {
+    // Access token ran out: renew it with the refresh token and try once more. Safe for the
+    // scanner too — a retried scan reuses its idempotency key.
+    if (opts.auth && e instanceof ApiError && e.status === 401 && e.code !== 'REFRESH_INVALID') {
+      let renewed = false;
+      try {
+        renewed = await refreshSession();
+      } catch {
+        throw e;
+      }
+      if (renewed) return withRetry<T>(method, url, opts);
+      await setToken(null);
+    }
+    throw e;
+  }
+}
+
+async function withRetry<T>(method: 'GET' | 'POST', url: string, opts: Opts): Promise<T> {
   try {
     return await attempt<T>(method, url, opts);
   } catch (e) {
@@ -122,7 +201,6 @@ async function attempt<T>(method: 'GET' | 'POST', url: string, opts: Opts): Prom
     }
   }
   if (!res.ok) {
-    if (res.status === 401 && opts.auth) await setToken(null);
     const body = (data ?? {}) as { message?: unknown; code?: unknown };
     const err = new ApiError(res.status, friendly(res.status, body.message), typeof body.code === 'string' ? body.code : undefined);
     (err as ApiError & { body?: unknown }).body = data;

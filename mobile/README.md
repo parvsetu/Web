@@ -18,6 +18,16 @@ Native iPhone / Android app, built on Expo SDK 58 + Expo Router. It uses the sam
   retries reuse the same idempotency key, network failure means "Unable to verify",
   and there is no override. The screen stays awake while scanning.
 
+- **Staying signed in**: sign-in asks for a refresh token (`keepSignedIn`), kept in the
+  Keychain / Keystore next to the access token. When the 12-hour access token runs out, the
+  next request renews both once (`POST /auth/refresh`, one call shared by parallel requests,
+  since each refresh token works once) and retries. Sign out revokes it (`POST /auth/logout`);
+  a password change or "sign out other devices" on the website ends it too.
+- **My account** (gate → My account): sign out, and delete the account (Apple 5.1.1(v)) —
+  the password plus typing DELETE. The server removes the name, mobile, email and password,
+  keeps the records the person made (shown as "Deleted user"), and refuses with a reason for
+  the only mandal admin, a super admin, or money still due.
+
 Organiser / admin screens stay on the website.
 
 ## Run it on a phone (free, no Apple account)
@@ -42,9 +52,6 @@ Checks: `npx tsc --noEmit`, `npx expo-doctor`, and `npx expo export --platform i
 ## Before the App Store / Play Store (not done)
 
 - $99/yr Apple Developer Program (Google Play: $25 once), then `npx eas-cli build`.
-- **Refresh tokens**: the API issues access tokens only, so a volunteer has to sign
-  in again when the token expires.
-- **In-app account deletion** (Apple guideline 5.1.1(v)), because the app has a login.
 - **A real payment gateway** (Razorpay) in place of the demo checkout. Passes are a
   physical-event service, so they're allowed outside Apple in-app purchase (3.1.3(e)).
 - **No in-app donations** (Apple 3.2.1). The app doesn't offer them; keep it that way,

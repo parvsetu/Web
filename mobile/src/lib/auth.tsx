@@ -1,8 +1,9 @@
 // Volunteer / staff session. Only the gate needs a login; visitors never do.
-// The access token lives in the Keychain / Keystore (expo-secure-store).
+// The access and refresh tokens live in the Keychain / Keystore (expo-secure-store); the
+// refresh token keeps the volunteer signed in after the 12-hour access token runs out.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ApiError, getToken, onAuthChange, request, setToken } from './api';
+import { ApiError, getRefreshToken, getToken, onAuthChange, request, setSession, setToken } from './api';
 import type { MeEvent, MeUser } from './types';
 
 interface AuthState {
@@ -11,6 +12,13 @@ interface AuthState {
   login: (identifier: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
+  /** Deletes this account on the server, then ends the session here. */
+  deleteAccount: (password: string) => Promise<void>;
+}
+
+export interface DeletionCheck {
+  canDelete: boolean;
+  blockers: { code: string; message: string }[];
 }
 
 const Ctx = createContext<AuthState | null>(null);
@@ -43,8 +51,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const login = useCallback(async (identifier: string, password: string) => {
-    const res = await request<{ accessToken: string; user: MeUser }>('POST', '/auth/login', { body: { identifier: identifier.trim(), password } });
-    await setToken(res.accessToken);
+    const res = await request<{ accessToken: string; refreshToken?: string; user: MeUser }>('POST', '/auth/login', {
+      body: { identifier: identifier.trim(), password, keepSignedIn: true },
+    });
+    await setSession(res.accessToken, res.refreshToken ?? null);
     // /auth/me carries the per-event permissions; the login payload may not.
     try {
       setUser(await request<MeUser>('GET', '/auth/me', { auth: true }));
@@ -54,11 +64,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
+    // Revoke the refresh token so a copy of it can't sign in again. Offline: still sign out here.
+    const refreshToken = await getRefreshToken();
+    if (refreshToken) await request('POST', '/auth/logout', { body: { refreshToken }, timeoutMs: 10_000 }).catch(() => undefined);
     await setToken(null);
     setUser(null);
   }, []);
 
-  const value = useMemo(() => ({ loading, user, login, logout, refresh }), [loading, user, login, logout, refresh]);
+  const deleteAccount = useCallback(async (password: string) => {
+    await request('POST', '/auth/me/delete', { auth: true, body: { password, confirm: 'DELETE' } });
+    await setToken(null);
+    setUser(null);
+  }, []);
+
+  const value = useMemo(() => ({ loading, user, login, logout, refresh, deleteAccount }), [loading, user, login, logout, refresh, deleteAccount]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

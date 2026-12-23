@@ -48,6 +48,7 @@ export default function Gate() {
           );
         })
       )}
+      <Button kind="secondary" title="My account" onPress={() => router.push('/gate/account')} />
       <Button kind="secondary" title="Sign out" onPress={() => void logout().then(() => router.replace('/'))} />
     </ScrollView>
   );

@@ -25,6 +25,7 @@ export default function RootLayout() {
           <Stack.Screen name="passes/[orderId]" options={{ title: 'Pass' }} />
           <Stack.Screen name="gate/login" options={{ title: 'Volunteer login' }} />
           <Stack.Screen name="gate/index" options={{ title: 'Gate' }} />
+          <Stack.Screen name="gate/account" options={{ title: 'My account' }} />
           <Stack.Screen name="gate/[eventId]" options={{ title: 'Scan passes', headerStyle: { backgroundColor: '#000' }, headerTintColor: '#fff', headerTitleStyle: { color: '#fff' } }} />
         </Stack>
       </AuthProvider>
